@@ -1,0 +1,60 @@
+name: Weekly Trending GitHub Repos Report
+
+on:
+  schedule:
+    # Every Monday at 09:00 UTC
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      recipient_email:
+        description: 'Override recipient email (leave blank to use secret)'
+        required: false
+        default: ''
+
+jobs:
+  send-report:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dependencies
+        run: pip install requests beautifulsoup4
+
+      - name: Generate trending report
+        env:
+          REPORT_OUTPUT_DIR: /tmp
+        run: python scripts/weekly_trending_report.py
+
+      - name: Determine recipient
+        id: recipient
+        run: |
+          if [ -n "${{ github.event.inputs.recipient_email }}" ]; then
+            echo "email=${{ github.event.inputs.recipient_email }}" >> $GITHUB_OUTPUT
+          else
+            echo "email=${{ secrets.WEEKLY_REPORT_TO_EMAIL }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Read report subject date
+        id: date
+        run: echo "label=$(date -u +'%B %d, %Y')" >> $GITHUB_OUTPUT
+
+      - name: Send email report
+        uses: dawidd6/action-send-mail@v3
+        with:
+          server_address: ${{ secrets.WEEKLY_REPORT_SMTP_SERVER }}
+          server_port: ${{ secrets.WEEKLY_REPORT_SMTP_PORT }}
+          secure: true
+          username: ${{ secrets.WEEKLY_REPORT_SMTP_USER }}
+          password: ${{ secrets.WEEKLY_REPORT_SMTP_PASS }}
+          subject: "Fastest Growing GitHub Repos — Week of ${{ steps.date.outputs.label }}"
+          to: ${{ steps.recipient.outputs.email }}
+          from: "Jan Weekly Digest <${{ secrets.WEEKLY_REPORT_SMTP_USER }}>"
+          html_body: file:///tmp/trending_report.html
+          body: file:///tmp/trending_report.txt
+          priority: normal
